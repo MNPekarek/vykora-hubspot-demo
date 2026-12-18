@@ -92,7 +92,9 @@ Why both? Each covers a failure of the other:
 - **Upsert alone** would overwrite `dealstage` on a retry. A deal that sales already moved to "Contract sent" would jump back to the first stage.
 - **Search alone** is not enough: HubSpot's search index is eventually consistent, so a retry seconds after a create may not find the deal. Two racing requests would both miss it. The unique-property upsert makes HubSpot itself reject the duplicate, so both land on one record.
 
-Covered by tests: the same submission sent three times, a search index that lags, and a stage already moved by sales.
+Covered by tests: the same submission sent three times, a search index that lags, and a stage already moved by sales. `npm run hubspot:smoke` checks the same thing against a real portal: one send, a retry and two concurrent sends resolve to one deal.
+
+One nuance: if a retry lands *while* the search index still lags (seconds after the create), the upsert path runs and rewrites the deal with its initial values. That window is too short for sales to have moved the deal, so it's an accepted trade-off.
 
 ### 4. Companies: domain, carefully
 
@@ -154,17 +156,32 @@ cp .env.example .env.local
 
 ### HubSpot
 
-1. Create an app with an access token. Depending on your account, that's a **private app** (*Settings → Integrations → Private apps*) or a **project app with static auth** on HubSpot's developer platform. Scopes:
-   - read/write on contacts, companies and deals
-   - schema write on deals and companies, needed to create the custom properties
-2. Put the token in `HUBSPOT_ACCESS_TOKEN` and the app's **client secret** in `HUBSPOT_CLIENT_SECRET`.
-3. Create the custom unique properties (safe to re-run):
+HubSpot stopped allowing new *legacy private apps* in October 2026. The app therefore lives in this repo as a **developer-platform project** (`hubspot/`), with static auth. Its scopes and webhook subscription are code, in `hubspot/src/app/*-hsmeta.json`.
+
+1. Install the CLI and authenticate it with a personal access key:
+
+   ```bash
+   npm install -g @hubspot/cli
+   hs account auth
+   ```
+
+2. Upload and install the app:
+
+   ```bash
+   cd hubspot && hs project upload && hs project install-app
+   ```
+
+3. In HubSpot, open *Development → Projects → vykora-hubspot-demo → the app*:
+   - **Distribution** tab → *Show* the access token → `HUBSPOT_ACCESS_TOKEN`
+   - **Auth** tab → client secret → `HUBSPOT_CLIENT_SECRET`
+4. Create the custom unique properties (safe to re-run), then run the end-to-end check against your portal:
 
    ```bash
    npm run hubspot:setup
+   npm run hubspot:smoke   # sends one submission 4 times (incl. concurrent) and asserts 1 deal
    ```
 
-4. Webhook: subscribe to **deal property changes → `dealstage`**, with the target URL `https://<public-host>/api/hubspot/webhook`. Locally, expose port 3000 with a tunnel (`cloudflared tunnel --url http://localhost:3000` or `ngrok http 3000`).
+5. Webhook: set `targetUrl` in `hubspot/src/app/webhooks/webhooks-hsmeta.json` to `https://<public-host>/api/hubspot/webhook`. Set the `dealstage` subscription to `"active": true`, then run `hs project upload` again.
 
 ### Supabase (optional)
 
