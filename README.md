@@ -107,6 +107,8 @@ The HubSpot **API does not deduplicate companies by domain** (the UI and the aut
 - Not found → **upsert by `demo_domain_key`** (unique). Two people from the same new company submitting at the same time converge on one record.
 
 > If the portal has *"Automatically create and associate companies with contacts"* enabled, HubSpot may create the company asynchronously after the contact upsert. The domain search reuses it when it's already there; a tight race can still produce a duplicate. For portals integrating via API, it's cleaner to turn that setting off and let the integration own company creation.
+>
+> **This happened in the demo portal.** On the very first sync, HubSpot's setting created a company for `acme-demo.io` (`hs_object_source: CRM_SETTING`) **0.3 s before** the integration's upsert created its own (`INTEGRATION`). Contact and company were upserted in parallel, so neither saw the other. The fix is operational, not code: turn the setting off (*Settings → Objects → Companies*) and merge the two records. Every later submission resolved to a single company.
 
 ### 5. Associations
 
