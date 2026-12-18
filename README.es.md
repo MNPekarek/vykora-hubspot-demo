@@ -16,6 +16,7 @@ Lo hizo [Vykora](https://vykora.com) como implementación de referencia. Reconst
 | Empresa | Se busca por **dominio** y, si no está, se crea con una clave única de dominio. Los mails de Gmail, Outlook y similares **no crean empresa**. |
 | Asociaciones | Contacto ↔ negocio ↔ empresa con asociaciones por defecto; repetirlas no cambia nada. |
 | HubSpot → app | Webhook con **firma v3**, ventana anti-replay y **deduplicación por `eventId`**. |
+| Abuso | **Cloudflare Turnstile** validado en el servidor y **rate limit por IP** (hash con sal; los reintentos cuentan una vez). Los bots no llegan a HubSpot. |
 | Resiliencia | Cliente tipado con reintentos y backoff para `429`, `423` y `5xx`, respetando `Retry-After`. |
 
 ## Las decisiones clave (para contarlas en una entrevista)

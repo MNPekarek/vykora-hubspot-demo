@@ -7,6 +7,7 @@ import { submissionSchema } from "@/lib/form/schema";
 import { useRequestStore } from "@/lib/form/store";
 import { submitRequest } from "@/lib/submit/actions";
 import { Button } from "@/components/ui";
+import { Turnstile, TURNSTILE_SITE_KEY } from "./turnstile";
 
 function Section(props: { title: string; step: number; rows: [string, string | undefined][] }) {
   const goTo = useRequestStore((s) => s.goTo);
@@ -37,20 +38,25 @@ export function Review() {
   const { submissionId, contact, location, service, markSubmitted } = useRequestStore();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [resetKey, setResetKey] = useState(0);
 
   const payload = { submissionId, contact, location, service };
   const complete = submissionSchema.safeParse(payload).success;
+  const verified = !TURNSTILE_SITE_KEY || token !== null;
 
   function confirm() {
     setError(null);
     startTransition(async () => {
       // The same submissionId goes with every attempt: retrying can't duplicate the deal.
-      const res = await submitRequest(payload);
+      const res = await submitRequest(payload, token ?? undefined);
       if (res.ok) {
         markSubmitted(res.dealId);
         router.push("/request/thanks");
       } else {
         setError(res.error);
+        // Turnstile tokens are single-use: get a fresh one for the next attempt.
+        setResetKey((k) => k + 1);
       }
     });
   }
@@ -91,6 +97,8 @@ export function Review() {
         </p>
       )}
 
+      <Turnstile onToken={setToken} resetKey={resetKey} />
+
       <p className="text-xs text-muted">
         By confirming, your details are sent to our CRM (HubSpot) so we can prepare a quote.
       </p>
@@ -99,7 +107,7 @@ export function Review() {
         <Button type="button" variant="ghost" onClick={() => useRequestStore.getState().goTo(2)} disabled={pending}>
           Back
         </Button>
-        <Button type="button" onClick={confirm} disabled={!complete || pending}>
+        <Button type="button" onClick={confirm} disabled={!complete || !verified || pending}>
           {pending ? "Sending…" : error ? "Try again" : "Confirm and send"}
         </Button>
       </div>

@@ -4,18 +4,29 @@ import { HubSpotError, hubspotFromEnv } from "@/lib/hubspot/client";
 import { companyDomainFromEmail } from "@/lib/hubspot/companies";
 import { submissionSchema } from "@/lib/form/schema";
 import { markProcessing, markResult } from "@/lib/db/submissions";
+import { allowSubmission } from "@/lib/db/rate-limit";
+import { clientIp, hashIp } from "@/lib/security/rate-limit";
+import { verifyTurnstile } from "@/lib/security/turnstile";
+import { headers } from "next/headers";
 import { syncToHubSpot } from "./sync-to-hubspot";
 
 export type SubmitResult =
   | { ok: true; dealId: string; created: boolean }
-  | { ok: false; error: string; retryable: boolean; fieldErrors?: Record<string, string[]> };
+  | {
+      ok: false;
+      error: string;
+      retryable: boolean;
+      /** The Turnstile token was rejected: the widget must produce a new one. */
+      reverify?: boolean;
+      fieldErrors?: Record<string, string[]>;
+    };
 
 /**
  * Server Function called once, from the review step. The browser sends the
  * whole form plus its submissionId; the server re-validates everything
  * (never trust the client) and only then talks to HubSpot.
  */
-export async function submitRequest(input: unknown): Promise<SubmitResult> {
+export async function submitRequest(input: unknown, turnstileToken?: unknown): Promise<SubmitResult> {
   const parsed = submissionSchema.safeParse(input);
   if (!parsed.success) {
     const fieldErrors: Record<string, string[]> = {};
@@ -26,6 +37,34 @@ export async function submitRequest(input: unknown): Promise<SubmitResult> {
     return { ok: false, error: "Some fields are invalid.", retryable: false, fieldErrors };
   }
   const s = parsed.data;
+
+  // Abuse protection, cheapest first: a bot without a valid Turnstile token
+  // never reaches the rate-limit table or HubSpot.
+  const ip = clientIp(await headers());
+  const human = await verifyTurnstile({
+    secret: process.env.TURNSTILE_SECRET_KEY,
+    token: typeof turnstileToken === "string" ? turnstileToken : undefined,
+    remoteip: ip,
+    production: process.env.VERCEL_ENV === "production",
+  });
+  if (!human.ok) {
+    console.warn("[submit] turnstile rejected", { reason: human.reason, codes: human.codes });
+    return {
+      ok: false,
+      error: "We couldn't verify you're human. Please complete the check and try again.",
+      retryable: true,
+      reverify: true,
+    };
+  }
+
+  const salt = process.env.RATE_LIMIT_SALT || "vykora-hubspot-demo";
+  if (ip && !(await allowSubmission(hashIp(ip, salt), s.submissionId))) {
+    return {
+      ok: false,
+      error: "Too many requests from your network. Please try again in an hour.",
+      retryable: false,
+    };
+  }
 
   await markProcessing({
     submission_id: s.submissionId,

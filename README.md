@@ -16,6 +16,7 @@ Built by [Vykora](https://vykora.com) as a reference implementation. It rebuilds
 | Company | Found by **domain**, else created through a unique domain key. Personal domains (gmail, outlook…) never become companies. |
 | Associations | Contact ↔ Deal ↔ Company through default associations, safe to repeat. |
 | HubSpot → App | Webhook with **v3 signature verification**, replay window and **dedupe by `eventId`**. |
+| Abuse | **Cloudflare Turnstile** verified server-side, plus a **rate limit per IP** (salted hash, retries count once). Bots never reach HubSpot. |
 | Resilience | Typed client with retries and backoff for `429`/`423`/`5xx`, honouring `Retry-After`. Errors are typed; HubSpot internals never reach the browser. |
 
 Stack: Next.js 16 (App Router, Server Functions), React 19, TypeScript, Tailwind 4, React Hook Form, Zod 4, Zustand, Supabase (optional), Vitest, Vercel.
@@ -157,7 +158,22 @@ Behind a proxy or tunnel the signed URL can differ from what Next sees. The rout
 
 Supabase is an **audit trail**, not the CRM. It stores only a first name, the email **domain**, HubSpot ids and the status. Tables have **RLS on and no policies**, so the anon key can do nothing. Only the server, using the secret key, can read or write. Without Supabase the sync still works; only `/activity` is disabled.
 
-### 9. Re-skinnable
+### 9. Abuse protection
+
+The form is public and writes into a real CRM, so a bot could flood HubSpot with junk contacts and burn API quota. Two layers sit in front of the sync, cheapest first:
+
+1. **Cloudflare Turnstile** (`lib/security/turnstile.ts`). An invisible challenge (`appearance: "interaction-only"`), verified server-side against `siteverify` with the visitor's IP. Details:
+   - It checks the `action`, so a token minted elsewhere doesn't work.
+   - Tokens are **single-use and expire after 5 minutes**, so the widget is reset after every attempt. Idempotency still holds because it hangs off `submissionId`, not off the token.
+   - Without a secret the check is skipped in dev and preview, but **fails closed in production**.
+2. **Rate limit per IP** (`supabase/migrations/002_rate_limit.sql`). At most 5 *distinct* submissions per IP per hour:
+   - Retries of the same `submissionId` count once, so our own idempotent retries never lock a real user out.
+   - Only a salted SHA-256 of the IP is stored, and rows are pruned after a day.
+   - If the check itself errors, the request is allowed: Turnstile still stands, and losing a real lead is worse than one extra request.
+
+Bots without a valid token never reach the rate-limit table, Supabase or HubSpot.
+
+### 10. Re-skinnable
 
 Brand, services, amounts and timelines live in `lib/form/config.ts`. Adapting the demo to another business means editing that file, not the integration.
 
@@ -203,7 +219,7 @@ HubSpot stopped allowing new *legacy private apps* in October 2026. The app ther
 
 ### Supabase (optional)
 
-Run `supabase/migrations/001_init.sql` in the SQL editor. Then set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (the secret / service-role key, server-only).
+Run `supabase/migrations/001_init.sql` and `002_rate_limit.sql` in the SQL editor. Then set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (the secret / service-role key, server-only).
 
 ### Go
 
@@ -229,12 +245,12 @@ Import the repo and add the same environment variables in *Project → Settings 
 - An existing company (created outside the app) is reused.
 - Gmail-style addresses create no company.
 - Retry and backoff behaviour, and no retries on `4xx`.
+- Turnstile: skipped in dev, fails closed in production, reused token, action mismatch, network failure. IP extraction and salted hashing.
 - Webhook signature: valid, tampered, wrong secret, replayed, URI decoding, and a reference HMAC computed with OpenSSL.
 
 ## What I'd add for production
 
 - **Outbox / queue** (e.g. Vercel Queues, Inngest): confirm instantly and sync in the background with durable retries. The idempotency design already allows it.
-- **Bot protection** on the form (Cloudflare Turnstile) and rate limiting per IP.
 - **OAuth** instead of a static token when the integration must serve several HubSpot portals.
 - **Async webhook processing**: store first, then process from a queue.
 - Alerting on `failed` submissions and on webhook signature failures.
