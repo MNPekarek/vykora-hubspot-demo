@@ -42,3 +42,7 @@ next-env.d.ts
 
 # allow the template
 !.env.example
+
+# HubSpot CLI credentials (never commit)
+hubspot.config.yml
+.hscli/

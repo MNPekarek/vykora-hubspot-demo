@@ -1,0 +1,36 @@
+{
+  "uid": "vykora_hubspot_demo_app",
+  "type": "app",
+  "config": {
+    "description": "Vykora HubSpot integration demo: a Next.js form that upserts contacts, companies and deals without duplicates, and receives deal stage webhooks.",
+    "name": "Vykora HubSpot Demo",
+    "distribution": "private",
+    "auth": {
+      "type": "static",
+      "requiredScopes": [
+        "oauth",
+        "crm.objects.contacts.read",
+        "crm.objects.contacts.write",
+        "crm.objects.companies.read",
+        "crm.objects.companies.write",
+        "crm.objects.deals.read",
+        "crm.objects.deals.write",
+        "crm.schemas.companies.read",
+        "crm.schemas.companies.write",
+        "crm.schemas.deals.read",
+        "crm.schemas.deals.write"
+      ],
+      "optionalScopes": [],
+      "conditionallyRequiredScopes": []
+    },
+    "permittedUrls": {
+      "fetch": [],
+      "iframe": [],
+      "img": []
+    },
+    "support": {
+      "documentationUrl": "https://vykora.com",
+      "supportUrl": "https://vykora.com"
+    }
+  }
+}
