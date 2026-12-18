@@ -133,6 +133,24 @@ The integration needs five operations. A ~150-line `fetch` client keeps every pa
 3. Stores events with `event_id` as primary key and `ON CONFLICT DO NOTHING`. HubSpot delivers **at least once**, so this makes processing effectively exactly-once.
 4. Answers fast. Storage failure → `503`, so HubSpot redelivers, and the dedupe makes that safe.
 
+A real delivery for the `object.propertyChange` subscription on deals looks like this (HubSpot sends an array of these, ids trimmed):
+
+```json
+[{
+  "eventId": 2432572506,
+  "subscriptionType": "object.propertyChange",
+  "objectTypeId": "0-3",
+  "objectId": 70020733812,
+  "propertyName": "dealstage",
+  "propertyValue": "qualifiedtobuy",
+  "changeSource": "CRM_UI",
+  "occurredAt": 1797559412644,
+  "attemptNumber": 0,
+  "isSensitive": false,
+  "portalId": "…", "appId": "…", "subscriptionId": "…", "sourceId": "…"
+}]
+```
+
 Behind a proxy or tunnel the signed URL can differ from what Next sees. The route uses `x-forwarded-host`, and `HUBSPOT_WEBHOOK_URL` overrides it explicitly.
 
 ### 8. Supabase: optional and locked down
